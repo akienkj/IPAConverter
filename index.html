@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>IPAConverter</title>
+    
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IPA Widget</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    .widget {
+      width: 100%;
+      max-width: 600px;
+      height: 180px;
+      margin: 0 auto;
+      padding: 16px 20px;
+      background: linear-gradient(135deg, #0d1117 0%, #161b22 100%);
+      border: 1px solid rgba(119, 215, 255, 0.25);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      height: 42px;
+      padding: 0 14px;
+      font-size: 16px;
+      color: #e6f4ff;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus {
+      border-color: rgba(119, 215, 255, 0.5);
+    }
+    input[type="text"]::placeholder {
+      color: rgba(230, 244, 255, 0.4);
+    }
+
+    button {
+      height: 42px;
+      padding: 0 18px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #77d7ff;
+      background: rgba(119, 215, 255, 0.12);
+      border: 1px solid rgba(119, 215, 255, 0.3);
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover {
+      background: rgba(119, 215, 255, 0.22);
+    }
+
+    .result {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .word-display {
+      font-size: 22px;
+      font-weight: 700;
+      color: #77d7ff;
+      letter-spacing: 0.5px;
+    }
+
+    .ipa-display {
+      font-size: 28px;
+      font-weight: 600;
+      color: #77d7ff;
+    }
+
+    .hint {
+      font-size: 11px;
+      color: rgba(230, 244, 255, 0.45);
+      text-align: center;
+    }
+    .hint a {
+      color: rgba(119, 215, 255, 0.7);
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+
+<div class="widget">
+  <div class="input-row">
+    <input type="text" id="wordInput" placeholder="英単語を入力 (例: brother)" />
+    <button id="fetchBtn">IPA表示</button>
+  </div>
+
+  <div class="result">
+    <div class="word-display" id="wordOut">—</div>
+    <div class="ipa-display" id="ipaOut">/ — /</div>
+  </div>
+
+  <div class="hint" id="hint"></div>
+</div>
+
+<script>
+  const wordInput = document.getElementById("wordInput");
+  const fetchBtn = document.getElementById("fetchBtn");
+  const wordOut = document.getElementById("wordOut");
+  const ipaOut = document.getElementById("ipaOut");
+  const hint = document.getElementById("hint");
+
+  // キャサリンルールに沿った変換
+  function normalizeIpa(raw) {
+    if (!raw) return "";
+    let ipa = raw;
+
+    // 1) /r/ → /ɹ/
+    ipa = ipa.replace(/r/g, "ɹ");
+
+    // 5) /ər/ → /əɹ/
+    ipa = ipa.replace(/ər/g, "əɹ");
+
+    // 4) /ɒ/ → /ɑ/
+    ipa = ipa.replace(/ɒ/g, "ɑ");
+
+    // 3) コロン（長音記号）を削除
+    ipa = ipa.replace(/ː/g, "");
+    ipa = ipa.replace(/:/g, "");
+
+    return ipa;
+  }
+
+  async function fetchIpa() {
+    const word = wordInput.value.trim();
+    if (!word) return;
+
+    wordOut.textContent = word;
+    ipaOut.textContent = "/ … /";
+    hint.textContent = "";
+
+    try {
+      // Free Dictionary API（CORS対応・無料）
+      const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`);
+      
+      if (!res.ok) {
+        ipaOut.textContent = "/ not found /";
+        hint.textContent = "単語が見つかりませんでした";
+        return;
+      }
+
+      const data = await res.json();
+      
+      // phonetic を探す（複数箇所にある場合がある）
+      let rawIpa = null;
+      
+      // まずトップレベルの phonetic
+      if (data[0]?.phonetic) {
+        rawIpa = data[0].phonetic;
+      }
+      
+      // なければ phonetics 配列から探す
+      if (!rawIpa && data[0]?.phonetics) {
+        for (const p of data[0].phonetics) {
+          if (p.text) {
+            rawIpa = p.text;
+            break;
+          }
+        }
+      }
+
+      if (!rawIpa) {
+        ipaOut.textContent = "/ IPA なし /";
+        hint.textContent = "この単語のIPAは登録されていません";
+        return;
+      }
+
+      // スラッシュを除去してから変換
+      rawIpa = rawIpa.replace(/^\/|\/$/g, "");
+      const normalized = normalizeIpa(rawIpa);
+      
+      ipaOut.textContent = `/ ${normalized} /`;
+      hint.innerHTML = `source: <a href="https://dictionaryapi.dev/" target="_blank">Free Dictionary API</a>`;
+
+    } catch (e) {
+      ipaOut.textContent = "/ error /";
+      hint.textContent = "接続エラー: " + e.message;
+    }
+  }
+
+  fetchBtn.addEventListener("click", fetchIpa);
+  wordInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") fetchIpa();
+  });
+</script>
+
+</body>
+</html>
+    
+  </body>
+  
+</html>
